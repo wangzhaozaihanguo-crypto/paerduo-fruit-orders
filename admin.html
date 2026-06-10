@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>老板娘后台｜耙耳朵鲜果园</title>
+    <meta name="description" content="耙耳朵鲜果园商家端订单管理。" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="index.html" aria-label="返回客户下单页">
+        <span class="brand-mark">鲜</span>
+        <span>
+          <strong>老板娘后台</strong>
+          <small>订单、付款、配送管理</small>
+        </span>
+      </a>
+      <nav class="nav" aria-label="后台导航">
+        <a href="index.html">客户下单页</a>
+        <a href="#orders">订单列表</a>
+      </nav>
+    </header>
+
+    <main class="admin-main">
+      <section class="admin-hero">
+        <div>
+          <p class="eyebrow">Merchant Desk</p>
+          <h1>今天的订单，一眼看清楚</h1>
+          <p>客户提交订单后会进入这里。收到微信转账后，点“标记已付款”；送出后，点“标记已配送”。</p>
+        </div>
+        <div class="admin-stats" aria-label="订单统计">
+          <div>
+            <span id="statTotal">0</span>
+            <small>全部订单</small>
+          </div>
+          <div>
+            <span id="statPending">0</span>
+            <small>待付款</small>
+          </div>
+          <div>
+            <span id="statPaid">0</span>
+            <small>已付款</small>
+          </div>
+          <div>
+            <span id="statDone">0</span>
+            <small>已完成</small>
+          </div>
+        </div>
+      </section>
+
+      <section class="section admin-section" id="orders">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">Orders</p>
+            <h2>订单列表</h2>
+          </div>
+          <div class="filter-row" role="group" aria-label="订单筛选">
+            <button class="chip active" type="button" data-filter="all">全部</button>
+            <button class="chip" type="button" data-filter="待付款">待付款</button>
+            <button class="chip" type="button" data-filter="已付款">已付款</button>
+            <button class="chip" type="button" data-filter="已配送">已配送</button>
+          </div>
+        </div>
+
+        <div class="admin-tools">
+          <button class="btn secondary" id="seedOrder" type="button">生成一条测试订单</button>
+          <button class="btn danger" id="clearOrders" type="button">清空测试订单</button>
+        </div>
+
+        <div id="adminOrders" class="admin-orders" aria-live="polite"></div>
+      </section>
+    </main>
+
+    <script src="admin.js"></script>
+  </body>
+</html>

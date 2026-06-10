@@ -1,0 +1,12 @@
+{
+  "name": "paerduo-fruit-order-site",
+  "version": "1.0.0",
+  "private": true,
+  "description": "耙耳朵鲜果园网页下单和老板娘后台",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
