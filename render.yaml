@@ -9,8 +9,4 @@ services:
       - key: NODE_ENV
         value: production
       - key: DATA_DIR
-        value: /var/data
-    disks:
-      - name: order-data
-        mountPath: /var/data
-        sizeGB: 1
+        value: /tmp/paerduo-fruit-data

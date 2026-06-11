@@ -4,7 +4,7 @@ const path = require("path");
 const { URL } = require("url");
 
 const root = __dirname;
-const dataDir = process.env.DATA_DIR || path.join(root, "data");
+const dataDir = process.env.DATA_DIR || (process.env.RENDER ? "/tmp/paerduo-fruit-data" : path.join(root, "data"));
 const ordersFile = path.join(dataDir, "orders.json");
 const port = Number(process.env.PORT || 8080);
 
