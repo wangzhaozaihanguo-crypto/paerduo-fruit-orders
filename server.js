@@ -4,8 +4,9 @@ const path = require("path");
 const { URL } = require("url");
 
 const root = __dirname;
-const dataDir = process.env.DATA_DIR || (process.env.RENDER ? "/tmp/paerduo-fruit-data" : path.join(root, "data"));
-const ordersFile = path.join(dataDir, "orders.json");
+const preferredDataDir = process.env.DATA_DIR || (process.env.RENDER ? "/tmp/paerduo-fruit-data" : path.join(root, "data"));
+let dataDir = preferredDataDir;
+let ordersFile = path.join(dataDir, "orders.json");
 const port = Number(process.env.PORT || 8080);
 
 const mimeTypes = {
@@ -21,7 +22,17 @@ const mimeTypes = {
 };
 
 function ensureStore() {
-  if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
+  try {
+    if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
+  } catch (error) {
+    if (process.env.RENDER && error.code === "EACCES") {
+      dataDir = "/tmp/paerduo-fruit-data";
+      ordersFile = path.join(dataDir, "orders.json");
+      if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
+    } else {
+      throw error;
+    }
+  }
   if (!fs.existsSync(ordersFile)) fs.writeFileSync(ordersFile, "[]", "utf8");
 }
 
