@@ -8,6 +8,10 @@ const preferredDataDir = process.env.DATA_DIR || (process.env.RENDER ? "/tmp/pae
 let dataDir = preferredDataDir;
 let ordersFile = path.join(dataDir, "orders.json");
 const port = Number(process.env.PORT || 8080);
+const databaseUrl = process.env.DATABASE_URL;
+
+let sqlClient;
+let dbReady;
 
 const mimeTypes = {
   ".html": "text/html; charset=utf-8",
@@ -21,7 +25,19 @@ const mimeTypes = {
   ".svg": "image/svg+xml",
 };
 
-function ensureStore() {
+function usingDatabase() {
+  return Boolean(databaseUrl);
+}
+
+function getSql() {
+  if (!sqlClient) {
+    const { neon } = require("@neondatabase/serverless");
+    sqlClient = neon(databaseUrl);
+  }
+  return sqlClient;
+}
+
+function ensureFileStore() {
   try {
     if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
   } catch (error) {
@@ -36,8 +52,36 @@ function ensureStore() {
   if (!fs.existsSync(ordersFile)) fs.writeFileSync(ordersFile, "[]", "utf8");
 }
 
-function readOrders() {
-  ensureStore();
+async function ensureDatabaseStore() {
+  const sql = getSql();
+  await sql`
+    CREATE TABLE IF NOT EXISTS fruit_orders (
+      id TEXT PRIMARY KEY,
+      status TEXT NOT NULL DEFAULT '待付款',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ,
+      payload JSONB NOT NULL
+    )
+  `;
+}
+
+async function ensureStore() {
+  if (!usingDatabase()) {
+    ensureFileStore();
+    return;
+  }
+  if (!dbReady) dbReady = ensureDatabaseStore();
+  await dbReady;
+}
+
+async function readOrders() {
+  await ensureStore();
+  if (usingDatabase()) {
+    const sql = getSql();
+    const rows = await sql`SELECT payload FROM fruit_orders ORDER BY created_at DESC`;
+    return rows.map((row) => row.payload);
+  }
+
   try {
     return JSON.parse(fs.readFileSync(ordersFile, "utf8"));
   } catch {
@@ -45,9 +89,84 @@ function readOrders() {
   }
 }
 
-function writeOrders(orders) {
-  ensureStore();
+async function saveOrder(order) {
+  await ensureStore();
+  if (usingDatabase()) {
+    const sql = getSql();
+    await sql`
+      INSERT INTO fruit_orders (id, status, created_at, updated_at, payload)
+      VALUES (
+        ${order.id},
+        ${order.status},
+        ${order.createdAt},
+        ${order.updatedAt || null},
+        ${JSON.stringify(order)}::jsonb
+      )
+      ON CONFLICT (id) DO UPDATE SET
+        status = EXCLUDED.status,
+        updated_at = EXCLUDED.updated_at,
+        payload = EXCLUDED.payload
+    `;
+    return order;
+  }
+
+  const orders = await readOrders();
+  const existingIndex = orders.findIndex((item) => item.id === order.id);
+  if (existingIndex >= 0) {
+    orders[existingIndex] = order;
+  } else {
+    orders.unshift(order);
+  }
   fs.writeFileSync(ordersFile, JSON.stringify(orders, null, 2), "utf8");
+  return order;
+}
+
+async function updateOrderStatus(id, status) {
+  await ensureStore();
+  const updatedAt = new Date().toISOString();
+
+  if (usingDatabase()) {
+    const sql = getSql();
+    const rows = await sql`SELECT payload FROM fruit_orders WHERE id = ${id} LIMIT 1`;
+    if (rows.length === 0) return null;
+    const order = { ...rows[0].payload, status, updatedAt };
+    await sql`
+      UPDATE fruit_orders
+      SET status = ${status}, updated_at = ${updatedAt}, payload = ${JSON.stringify(order)}::jsonb
+      WHERE id = ${id}
+    `;
+    return order;
+  }
+
+  const orders = await readOrders();
+  const order = orders.find((item) => item.id === id);
+  if (!order) return null;
+  order.status = status;
+  order.updatedAt = updatedAt;
+  fs.writeFileSync(ordersFile, JSON.stringify(orders, null, 2), "utf8");
+  return order;
+}
+
+async function deleteOrder(id) {
+  await ensureStore();
+  if (usingDatabase()) {
+    const sql = getSql();
+    await sql`DELETE FROM fruit_orders WHERE id = ${id}`;
+    return;
+  }
+
+  const orders = await readOrders();
+  fs.writeFileSync(ordersFile, JSON.stringify(orders.filter((item) => item.id !== id), null, 2), "utf8");
+}
+
+async function clearOrders() {
+  await ensureStore();
+  if (usingDatabase()) {
+    const sql = getSql();
+    await sql`DELETE FROM fruit_orders`;
+    return;
+  }
+  fs.writeFileSync(ordersFile, "[]", "utf8");
 }
 
 function sendJson(response, status, payload) {
@@ -94,8 +213,13 @@ function isValidOrder(order) {
 }
 
 async function handleApi(request, response, url) {
+  if (url.pathname === "/api/health" && request.method === "GET") {
+    sendJson(response, 200, { ok: true, storage: usingDatabase() ? "neon" : "file" });
+    return;
+  }
+
   if (url.pathname === "/api/orders" && request.method === "GET") {
-    sendJson(response, 200, readOrders());
+    sendJson(response, 200, await readOrders());
     return;
   }
 
@@ -105,20 +229,18 @@ async function handleApi(request, response, url) {
       sendJson(response, 400, { error: "订单信息不完整" });
       return;
     }
-    const orders = readOrders();
     const savedOrder = {
       ...order,
       status: order.status || "待付款",
       createdAt: order.createdAt || new Date().toISOString(),
     };
-    orders.unshift(savedOrder);
-    writeOrders(orders);
+    await saveOrder(savedOrder);
     sendJson(response, 201, savedOrder);
     return;
   }
 
   if (url.pathname === "/api/orders" && request.method === "DELETE") {
-    writeOrders([]);
+    await clearOrders();
     sendJson(response, 200, { ok: true });
     return;
   }
@@ -131,22 +253,17 @@ async function handleApi(request, response, url) {
       sendJson(response, 400, { error: "订单状态不正确" });
       return;
     }
-    const orders = readOrders();
-    const order = orders.find((item) => item.id === decodeURIComponent(orderMatch[1]));
+    const order = await updateOrderStatus(decodeURIComponent(orderMatch[1]), payload.status);
     if (!order) {
       sendJson(response, 404, { error: "订单不存在" });
       return;
     }
-    order.status = payload.status;
-    order.updatedAt = new Date().toISOString();
-    writeOrders(orders);
     sendJson(response, 200, order);
     return;
   }
 
   if (orderMatch && request.method === "DELETE") {
-    const id = decodeURIComponent(orderMatch[1]);
-    writeOrders(readOrders().filter((item) => item.id !== id));
+    await deleteOrder(decodeURIComponent(orderMatch[1]));
     sendJson(response, 200, { ok: true });
     return;
   }
@@ -189,11 +306,18 @@ const server = http.createServer(async (request, response) => {
   }
 });
 
-ensureStore();
 if (require.main === module) {
-  server.listen(port, () => {
-    console.log(`耙耳朵鲜果园订单服务器已启动：http://localhost:${port}`);
-  });
+  ensureStore()
+    .then(() => {
+      server.listen(port, () => {
+        console.log(`耙耳朵鲜果园订单服务器已启动：http://localhost:${port}`);
+        console.log(`订单存储：${usingDatabase() ? "Neon PostgreSQL" : ordersFile}`);
+      });
+    })
+    .catch((error) => {
+      console.error("订单存储初始化失败：", error);
+      process.exit(1);
+    });
 }
 
-module.exports = { server, readOrders, writeOrders };
+module.exports = { server, readOrders, saveOrder, updateOrderStatus, deleteOrder, clearOrders };

@@ -10,3 +10,5 @@ services:
         value: production
       - key: DATA_DIR
         value: /tmp/paerduo-fruit-data
+      - key: DATABASE_URL
+        sync: false
