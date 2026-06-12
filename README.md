@@ -26,6 +26,8 @@ npm start
 - Start Command: `npm start`
 - 环境变量 `DATA_DIR=/var/data`
 - 挂载持久磁盘到 `/var/data`
+- 环境变量 `ADMIN_PASSWORD` 设置为老板娘后台密码
+- 环境变量 `DATABASE_URL` 可填写 Neon Postgres 连接串，用于长期保存订单
 
 部署成功后，Render 会给出一个公网地址，例如：
 
@@ -38,3 +40,5 @@ https://paerduo-fruit-orders.onrender.com/
 ```text
 https://paerduo-fruit-orders.onrender.com/admin.html
 ```
+
+默认后台密码是 `paerduo888`。正式使用前建议在 Render 的 Environment 里设置 `ADMIN_PASSWORD`。

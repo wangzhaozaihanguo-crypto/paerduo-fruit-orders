@@ -9,6 +9,7 @@ let dataDir = preferredDataDir;
 let ordersFile = path.join(dataDir, "orders.json");
 const port = Number(process.env.PORT || 8080);
 const databaseUrl = process.env.DATABASE_URL;
+const adminPassword = process.env.ADMIN_PASSWORD || "paerduo888";
 
 let sqlClient;
 let dbReady;
@@ -177,6 +178,16 @@ function sendJson(response, status, payload) {
   response.end(JSON.stringify(payload));
 }
 
+function isAdminRequest(request) {
+  return request.headers["x-admin-password"] === adminPassword;
+}
+
+function requireAdmin(request, response) {
+  if (isAdminRequest(request)) return true;
+  sendJson(response, 401, { error: "需要老板娘后台密码" });
+  return false;
+}
+
 function readBody(request) {
   return new Promise((resolve, reject) => {
     let body = "";
@@ -219,6 +230,7 @@ async function handleApi(request, response, url) {
   }
 
   if (url.pathname === "/api/orders" && request.method === "GET") {
+    if (!requireAdmin(request, response)) return;
     sendJson(response, 200, await readOrders());
     return;
   }
@@ -240,6 +252,7 @@ async function handleApi(request, response, url) {
   }
 
   if (url.pathname === "/api/orders" && request.method === "DELETE") {
+    if (!requireAdmin(request, response)) return;
     await clearOrders();
     sendJson(response, 200, { ok: true });
     return;
@@ -247,6 +260,7 @@ async function handleApi(request, response, url) {
 
   const orderMatch = url.pathname.match(/^\/api\/orders\/([^/]+)$/);
   if (orderMatch && request.method === "PATCH") {
+    if (!requireAdmin(request, response)) return;
     const payload = await readBody(request);
     const allowedStatuses = new Set(["待付款", "已付款", "已配送"]);
     if (!allowedStatuses.has(payload.status)) {
@@ -263,6 +277,7 @@ async function handleApi(request, response, url) {
   }
 
   if (orderMatch && request.method === "DELETE") {
+    if (!requireAdmin(request, response)) return;
     await deleteOrder(decodeURIComponent(orderMatch[1]));
     sendJson(response, 200, { ok: true });
     return;

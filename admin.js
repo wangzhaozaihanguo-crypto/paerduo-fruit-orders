@@ -11,6 +11,7 @@ const seedOrder = document.querySelector("#seedOrder");
 const clearOrders = document.querySelector("#clearOrders");
 
 let currentFilter = "all";
+let adminPassword = sessionStorage.getItem("paerduo_admin_password") || "";
 
 const money = (value) => `¥${Number(value).toFixed(value % 1 === 0 ? 0 : 1)}`;
 
@@ -29,10 +30,28 @@ function saveLocalOrders(orders) {
 async function api(path, options = {}) {
   const response = await fetch(path, {
     ...options,
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    headers: {
+      "Content-Type": "application/json",
+      "X-Admin-Password": adminPassword,
+      ...(options.headers || {}),
+    },
   });
+  if (response.status === 401) {
+    sessionStorage.removeItem("paerduo_admin_password");
+    adminPassword = "";
+    throw new Error("NEED_PASSWORD");
+  }
   if (!response.ok) throw new Error("接口请求失败");
   return response.status === 204 ? null : response.json();
+}
+
+function ensureAdminPassword() {
+  if (adminPassword) return true;
+  const input = prompt("请输入老板娘后台密码");
+  if (!input) return false;
+  adminPassword = input.trim();
+  sessionStorage.setItem("paerduo_admin_password", adminPassword);
+  return true;
 }
 
 async function getOrders() {
@@ -116,10 +135,29 @@ function renderStats(orders) {
 }
 
 async function renderAdmin() {
+  if (!ensureAdminPassword()) {
+    adminOrders.innerHTML = `
+      <div class="empty-state">
+        <h3>需要后台密码</h3>
+        <p>请输入老板娘后台密码后才能查看订单。</p>
+      </div>
+    `;
+    return;
+  }
+
   let orders = [];
   try {
     orders = await getOrders();
-  } catch {
+  } catch (error) {
+    if (error.message === "NEED_PASSWORD") {
+      adminOrders.innerHTML = `
+        <div class="empty-state">
+          <h3>后台密码不正确</h3>
+          <p>请刷新页面后重新输入老板娘后台密码。</p>
+        </div>
+      `;
+      return;
+    }
     adminOrders.innerHTML = `
       <div class="empty-state">
         <h3>暂时连不上订单后台</h3>
